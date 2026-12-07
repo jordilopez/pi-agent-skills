@@ -99,10 +99,11 @@ In a Pi session **within the target project**, type any of these slash commands:
 /agent-skills:install [format]
 /agent-skills:update [format]
 /agent-skills:status
+/agent-skills:migrate-herdr
 /agent-skills:uninstall
 ```
 
-`install` and `update` accept an optional `format` argument. `status` reads the format from the ownership manifest, and `uninstall` is format-agnostic (it removes exactly the target paths recorded in the manifest).
+`install` and `update` accept an optional `format` argument. `status` reads the format from the ownership manifest, `migrate-herdr` explicitly migrates the legacy global Herdr config, and `uninstall` is format-agnostic (it removes exactly the target paths recorded in the manifest).
 
 ### Supported formats
 
@@ -136,6 +137,10 @@ Detection is a convenience, not a guess. When two or more recognized orchestrato
 | `npm:pi-subagents`                   | `pi-subagents` |
 
 Recognizing a package identity does not install it. This package only emits orchestrator-compatible agent files; installing an orchestrator is the user's responsibility. This package never installs, invokes, or declares a dependency on any subagent orchestrator.
+
+### Herdr migration
+
+Older Herdr configurations may contain `defaultExtensions`, which current Herdr no longer loads for child Personas. Run `/agent-skills:migrate-herdr` explicitly to move known router/provider extensions into each existing Persona's `packages` loadout. The command is idempotent, preserves unrelated settings, removes the migrated legacy key, and reports unknown extension paths without guessing. It does not create Personas or silently modify the global config during normal agent installation.
 
 ### Ownership manifest
 
