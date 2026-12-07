@@ -35,7 +35,7 @@
     "plugin.json"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"extensions/**/*.ts\"",

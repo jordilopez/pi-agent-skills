@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { lstat, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,11 @@ import {
   isAgentFormat,
   type AgentFormat,
 } from "./orchestrator-detection.js";
+import {
+  migrateHerdrConfig,
+  serializeHerdrConfig,
+  type HerdrConfig,
+} from "./herdr-config-migration.js";
 import {
   PACKAGE_ROOT_PLACEHOLDER,
   parseBodyRewritesYaml,
@@ -1125,6 +1131,37 @@ const registerAgentDelivery = (pi: ExtensionAPI): void => {
         ctx,
       );
       await installOrUpdate(projectRoot, resolvePackageRoot(), notify, format);
+    },
+  });
+
+  pi.registerCommand("agent-skills:migrate-herdr", {
+    description: "Migrate legacy Herdr defaultExtensions into persona packages.",
+    handler: async (_args, ctx) => {
+      const notify = makeNotify(ctx);
+      const configPath = join(homedir(), ".pi/agent/herdr-subagents.json");
+      let input: HerdrConfig;
+
+      try {
+        input = JSON.parse(await readFile(configPath, "utf-8")) as HerdrConfig;
+      } catch (error) {
+        throw new Error(
+          `agent-skills: could not read Herdr config at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+
+      const result = migrateHerdrConfig(input);
+      if (result.changed) {
+        await writeFileAtomic(configPath, serializeHerdrConfig(result.config));
+      }
+
+      const lines = [result.changed ? "Herdr config migrated." : "Herdr config already migrated."];
+      if (result.migratedExtensions.length > 0) {
+        lines.push(`Migrated ${result.migratedExtensions.length} extension(s).`);
+      }
+      if (result.unresolvedExtensions.length > 0) {
+        lines.push(`Unresolved extension path(s): ${result.unresolvedExtensions.join(", ")}`);
+      }
+      notify(lines.join("\\n"), result.unresolvedExtensions.length > 0 ? "warn" : "info");
     },
   });
 
