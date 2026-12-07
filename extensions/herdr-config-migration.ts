@@ -30,6 +30,9 @@ const packageForExtension = (extension: string): string | undefined => {
  * Migrate the removed Herdr defaultExtensions setting into persona package
  * loadouts. Unknown extension paths are reported and deliberately not guessed.
  */
+export const serializeHerdrConfig = (config: HerdrConfig): string =>
+  `${JSON.stringify(config, null, 2)}\n`;
+
 export const migrateHerdrConfig = (input: HerdrConfig): HerdrMigrationResult => {
   const extensions = Array.isArray(input.defaultExtensions) ? input.defaultExtensions : [];
   const migratedExtensions: string[] = [];
@@ -60,7 +63,11 @@ export const migrateHerdrConfig = (input: HerdrConfig): HerdrMigrationResult => 
 
   const config: HerdrConfig = { ...input };
   if (personas) config.personas = personas;
-  if (extensions.length > 0) delete config.defaultExtensions;
+  // Keep the legacy setting when there are no Persona loadouts to receive
+  // the migrated packages; otherwise known resources would be discarded.
+  if (extensions.length > 0 && personas && Object.keys(personas).length > 0) {
+    delete config.defaultExtensions;
+  }
 
   return {
     config,

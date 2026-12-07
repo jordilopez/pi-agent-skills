@@ -27,7 +27,11 @@ import {
   isAgentFormat,
   type AgentFormat,
 } from "./orchestrator-detection.js";
-import { migrateHerdrConfig, type HerdrConfig } from "./herdr-config-migration.js";
+import {
+  migrateHerdrConfig,
+  serializeHerdrConfig,
+  type HerdrConfig,
+} from "./herdr-config-migration.js";
 import {
   PACKAGE_ROOT_PLACEHOLDER,
   parseBodyRewritesYaml,
@@ -1147,7 +1151,7 @@ const registerAgentDelivery = (pi: ExtensionAPI): void => {
 
       const result = migrateHerdrConfig(input);
       if (result.changed) {
-        await writeFileAtomic(configPath, `${JSON.stringify(result.config, null, 2)}\\n`);
+        await writeFileAtomic(configPath, serializeHerdrConfig(result.config));
       }
 
       const lines = [result.changed ? "Herdr config migrated." : "Herdr config already migrated."];

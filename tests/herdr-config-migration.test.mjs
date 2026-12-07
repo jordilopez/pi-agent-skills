@@ -39,7 +39,14 @@ test('preserves config without personas and reports no migration', () => {
   const input = { defaultExtensions: ['/x/unknown.ts'], unrelated: { enabled: true } };
   const result = migrateHerdrConfig(input);
 
-  assert.deepEqual(result.config, { unrelated: { enabled: true } });
+  assert.deepEqual(result.config, input);
   assert.deepEqual(result.unresolvedExtensions, ['/x/unknown.ts']);
-  assert.equal(result.changed, true);
+  assert.equal(result.changed, false);
+
+  const emptyPersonas = migrateHerdrConfig({
+    defaultExtensions: ['/x/pi-smart-router/index.ts'],
+    personas: {},
+  });
+  assert.deepEqual(emptyPersonas.config.defaultExtensions, ['/x/pi-smart-router/index.ts']);
+  assert.equal(emptyPersonas.changed, false);
 });
