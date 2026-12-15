@@ -1,6 +1,6 @@
 ---
 name: code-review-and-quality
-description: Conducts multi-axis code review. Use before merging any change. Use when reviewing code written by yourself, another agent, or a human. Use when you need to assess code quality across multiple dimensions before it enters the main branch.
+description: Conducts multi-axis code review. Use before merging any change. Use when reviewing code written by yourself, another agent, or a human. Use when you need to assess code quality across multiple dimensions before it enters the main branch. Use when asked to review a diff or a pull request, even when the diff is pasted inline and the review looks quick to do from reading it.
 ---
 
 # Code Review and Quality
@@ -85,31 +85,6 @@ For detailed profiling and optimization, see `performance-optimization`. Does th
 - Any missing pagination on list endpoints?
 - Any large objects created in hot paths?
 
-## Architectural Pattern Adoption
-
-When a review comment asks "should this be hexagonal?", the default answer is **no**. Layered architecture pays off only when the codebase already shows the preconditions. Otherwise it is over-engineering — and `code-simplification` will rightly push back later.
-
-**Default-deny — every suggestion must pass all of these checks:**
-
-1. **Identifiable domain with logic distinct from IO** — CRUD-shaped projects don't need layers.
-2. **≥2 infrastructure adapters that exist or are imminent** — DB, HTTP, queue, third-party API, clock, filesystem. A port around one concrete is gratuitous.
-3. **Tests exist or are planned that benefit from substituting infrastructure** — mock-heavy test layer, fixture churn, slow IO in test suite.
-4. **Discipline about dependency direction already partial** in the codebase, or a test suite enforcing it.
-5. **The diff has architectural weight** — touches multiple files across boundary lines, repeats an existing leaky access pattern, or introduces a cross-cutting concern. A 50-line bugfix or single-file feature is not enough.
-6. **The refactor is genuinely smaller than the pain it removes** — layering adds files and indirections before it removes anything; a "small patterns refactor" is rarely small.
-
-Any check that fails → no recommendation. **Silence is a valid outcome; do not fill it.**
-
-When this turns into a Critical / Required finding: the diff itself *violates* a boundary the codebase has already established (e.g., a new infrastructure import inside a domain module, domain types leaking into an infrastructure API). That is a real bug, not a layering suggestion.
-
-**Per-pattern preconditions:**
-
-| Pattern | Adds on top of the default-deny list | Do not suggest when |
-|---|---|---|
-| **Hexagonal / Ports & Adapters** | Tests that benefit from infra substitution | Only one IO path; codebase < ~500 LOC |
-| **Onion** | Dep-direction discipline already partial | CRUD-shaped project |
-| **Clean** | Same as Onion, plus ≥2 delivery mechanisms (CLI, web, batch) reusing the same rules | One delivery surface and no second planned |
-
 ## Structural Remedies
 
 When you flag a structural problem, propose the move — not just the problem. A review that only says "this is complex" leaves the author guessing. Reach for a named restructuring:
@@ -186,6 +161,8 @@ Tests reveal intent and coverage:
 - Would the tests catch a regression if the code changed?
 ```
 
+Answer the last question by experiment, not by reading. Invert one condition the change adds (drop a negation, swap `&&` for `||`), run the suite, then restore the file from a copy. A mutation that stays green is a finding: name the test case that is missing. For a project-wide mutation score, see `constraint-driven-development`.
+
 ### Step 3: Review the Implementation
 
 Walk through the code with the five axes in mind:
@@ -200,6 +177,8 @@ For each file changed:
 ```
 
 ### Step 4: Categorize Findings
+
+Before reporting a finding, check it against the callers, guards and tests that reach the changed code, and drop it if they rule it out. Label defects that already exist in the base separately from regressions this change introduces. Zero findings is a valid result; do not invent one.
 
 Label every comment with its severity so the author knows what's required vs optional:
 
@@ -226,6 +205,8 @@ Check the author's verification story:
 - Are there screenshots for UI changes?
 - Is there a before/after comparison?
 ```
+
+Before you run tests or probes yourself, confirm the checkout is clean and on the reviewed ref (`git status --short` is empty and `git rev-parse HEAD` matches the PR head), and name that ref in the review. A working copy can hold uncommitted edits from another session, so evidence from it may describe code that is not in the change.
 
 ## Multi-Model Review Pattern
 
@@ -373,8 +354,9 @@ For triaging `npm audit` findings and supply-chain risk (typosquatting, compromi
 ```
 ## See Also
 
-- For detailed security review guidance, see `../../references/security-checklist.md`
-- For performance review checks, see `../../references/performance-checklist.md`
+- For choosing parseable, non-interactive static-analysis commands, see `references/shared/agent-first-clis.md`
+- For detailed security review guidance, see `references/shared/security-checklist.md`
+- For performance review checks, see `references/shared/performance-checklist.md`
 
 ## Common Rationalizations
 
