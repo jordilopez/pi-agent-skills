@@ -67,6 +67,36 @@ const sourceMappings = (config) => [
   ...config.agents.map((name) => ({ source: `agents/${name}.md`, destination: `agents/${name}.md`, file: true, bodyOnly: true })),
 ];
 
+/**
+ * Exact upstream fragments for Pi-specific adaptations, reapplied during sync.
+ * Planning fails closed when upstream changes or removes an expected fragment.
+ */
+export const localOverlay = {
+  'docs/agents.md': [
+    ['| [accessibility-auditor](../agents/accessibility-auditor.md) | Accessibility Engineer | WCAG 2.2 AA conformance audit, keyboard and screen reader review, contrast |\n', ''],
+    ['- "Is this page usable with a screen reader?" → invoke `accessibility-auditor` directly\n', ''],
+    ['- `/a11y` → wraps `accessibility-auditor` for WCAG 2.2 AA audits\n', ''],
+  ],
+  'skills/spec-driven-development/SKILL.md': [
+    ['Save it alongside the original (e.g. `SPEC-postgres-migration.md` next to `SPEC.md`) and run it through the same gated workflow: human review, then plan, tasks, implement. Downstream commands know this convention — `/build auto` accepts a root-level `SPEC-<change>.md` as the spec for a follow-up change and treats it as a planning artifact in its clean-baseline check. Keep one change per delta spec — that keeps each plan/build cycle small and reviewable.',
+      'Save it under `spec/` (e.g. `spec/postgres-migration.md`) and run it through the same gated workflow: human review, then plan, tasks, implement. `/build auto` recognizes files under `spec/` as specs and planning artifacts; identify the intended delta explicitly if other specs exist. Keep one change per delta spec — that keeps each plan/build cycle small and reviewable.'],
+  ],
+};
+
+function applyLocalOverlay(relative, content) {
+  const edits = localOverlay[relative];
+  if (!edits) return content;
+  let text = content.toString('utf8');
+  for (const [before, after] of edits) {
+    const first = text.indexOf(before);
+    if (first < 0 || text.indexOf(before, first + 1) !== -1) {
+      throw new Error(`local overlay mismatch in ${relative}: expected exactly one occurrence of ${JSON.stringify(before)}`);
+    }
+    text = text.slice(0, first) + after + text.slice(first + before.length);
+  }
+  return Buffer.from(text);
+}
+
 /** Computes additions, updates, removals, and agent-body replacements without mutating the package. */
 export async function createSyncPlan({ config, upstreamRoot, packageRoot }) {
   const validation = validateUpstreamConfig(config);
@@ -83,7 +113,7 @@ export async function createSyncPlan({ config, upstreamRoot, packageRoot }) {
       await assertRegularFile(destinationRoot, 'sync destination');
       const content = await readFile(sourceRoot);
       const current = await readFile(destinationRoot).catch(() => null);
-      const next = mapping.bodyOnly && current ? preserveFrontmatter(current, content) : content;
+      const next = applyLocalOverlay(mapping.destination, mapping.bodyOnly && current ? preserveFrontmatter(current, content) : content);
       if (!current || !current.equals(next)) operations.push({ mapping, source: sourceRoot, destination: destinationRoot, content: next });
       continue;
     }
@@ -95,10 +125,16 @@ export async function createSyncPlan({ config, upstreamRoot, packageRoot }) {
       throw error;
     });
     const sourceSet = new Set(sourceFiles);
+    for (const target of Object.keys(localOverlay)) {
+      const prefix = `${mapping.destination}/`;
+      if (target.startsWith(prefix) && !sourceSet.has(target.slice(prefix.length))) {
+        throw new Error(`local overlay target missing: ${target}`);
+      }
+    }
     for (const relative of sourceFiles) {
       const source = path.join(sourceRoot, relative);
       const destination = path.join(destinationRoot, relative);
-      const content = await readFile(source);
+      const content = applyLocalOverlay(path.posix.join(mapping.destination, relative), await readFile(source));
       const current = await readFile(destination).catch(() => null);
       if (!current || !current.equals(content)) operations.push({ mapping, source, destination, content });
     }

@@ -13,6 +13,8 @@ This package keeps its imported skills, references, hooks, `docs/agents.md`, and
 
 Pi-specific agent frontmatter remains local. Synchronization replaces only the agent body, preserving delivery metadata such as read-only tool restrictions.
 
+The local overlay in `scripts/sync-upstream.mjs` also removes the unavailable `accessibility-auditor` persona and `/a11y` command from `docs/agents.md`, and corrects the delta-spec handoff to `/build auto` in `skills/spec-driven-development/SKILL.md` to use `spec/`. It applies exact, unique replacements to upstream content during planning, preserving unrelated upstream changes. If a fragment is missing or duplicated, planning fails before any files or provenance are changed. Review upstream and update the corresponding overlay fragments and regression tests before retrying; do not bypass the mismatch. Other local changes to imported files are not retained by this overlay.
+
 ## Automation
 
 `.github/workflows/sync-upstream.yml` runs weekly and supports manual dispatch with an optional commit SHA. It:
@@ -58,4 +60,4 @@ npm run lint
 npm run format:check
 ```
 
-Tests cover sync planning, stale-file removal, agent frontmatter preservation, successful application, symlink rejection, and rollback safety.
+Tests cover sync planning, overlay application and drift rejection, stale-file removal, agent frontmatter preservation, successful application, symlink rejection, and rollback safety.

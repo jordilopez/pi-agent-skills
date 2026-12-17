@@ -4,6 +4,14 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import { createSyncPlan, applySyncPlan } from '../scripts/sync-upstream.mjs';
+// Independent excerpts from the pinned upstream content; no Git history is required.
+const upstreamDocs = `# Personas
+| [accessibility-auditor](../agents/accessibility-auditor.md) | Accessibility Engineer | WCAG 2.2 AA conformance audit, keyboard and screen reader review, contrast |
+- "Is this page usable with a screen reader?" → invoke \`accessibility-auditor\` directly
+- \`/a11y\` → wraps \`accessibility-auditor\` for WCAG 2.2 AA audits
+- code-reviewer
+`;
+const upstreamSkill = 'Save it alongside the original (e.g. `SPEC-postgres-migration.md` next to `SPEC.md`) and run it through the same gated workflow: human review, then plan, tasks, implement. Downstream commands know this convention — `/build auto` accepts a root-level `SPEC-<change>.md` as the spec for a follow-up change and treats it as a planning artifact in its clean-baseline check. Keep one change per delta spec — that keeps each plan/build cycle small and reviewable.';
 
 const config = {
   repository: 'https://github.com/addyosmani/agent-skills',
@@ -31,7 +39,7 @@ async function fixture() {
   await writeFile(path.join(packageRoot, 'skills/example-skill/stale.md'), 'stale\n');
   await writeFile(path.join(upstream, 'agents/reviewer.md'), '---\ndescription: upstream\n---\n\nnew body\n');
   await writeFile(path.join(packageRoot, 'agents/reviewer.md'), '---\ndescription: local\npane: false\n---\n\nold body\n');
-  await writeFile(path.join(upstream, 'docs/agents.md'), 'docs\n');
+  await writeFile(path.join(upstream, 'docs/agents.md'), upstreamDocs);
   await writeFile(path.join(packageRoot, 'docs/agents.md'), 'old docs\n');
   await writeFile(path.join(packageRoot, 'UPSTREAM.json'), `${JSON.stringify(config)}\n`);
   return { root, upstream, packageRoot };
@@ -125,4 +133,53 @@ test('rejects malformed provenance before applying', async () => {
     assert.equal(await readFile(path.join(f.packageRoot, 'skills/example-skill/SKILL.md'), 'utf8'), 'old skill\n');
     assert.equal(await readFile(path.join(f.packageRoot, 'skills/example-skill/stale.md'), 'utf8'), 'stale\n');
   } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('applies only the Pi overlay while preserving unrelated upstream changes and is repeatable', async () => {
+  const f = await fixture();
+  try {
+    const skill = 'skills/spec-driven-development/SKILL.md';
+    const extended = { ...config, skills: [...config.skills, 'spec-driven-development'] };
+    await mkdir(path.join(f.upstream, 'skills/spec-driven-development'));
+    await writeFile(path.join(f.upstream, skill), `${upstreamSkill}\nextra upstream content\n`);
+    const plan = await createSyncPlan({ config: extended, upstreamRoot: f.upstream, packageRoot: f.packageRoot });
+    await applySyncPlan({ plan, config: extended, packageRoot: f.packageRoot, targetCommit: 'b'.repeat(40) });
+    const result = await readFile(path.join(f.packageRoot, skill), 'utf8');
+    assert.match(result, /Save it under `spec\/`/);
+    assert.doesNotMatch(result, /accepts a root-level `SPEC-<change>\.md`/);
+    assert.match(result, /extra upstream content/);
+    const docs = await readFile(path.join(f.packageRoot, 'docs/agents.md'), 'utf8');
+    assert.doesNotMatch(docs, /accessibility-auditor|`\/a11y`/);
+    assert.match(docs, /code-reviewer/);
+    const again = await createSyncPlan({ config: extended, upstreamRoot: f.upstream, packageRoot: f.packageRoot });
+    assert.equal(again.operations.length, 0);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('rejects a missing overlaid skill before changing files or provenance', async () => {
+  const f = await fixture();
+  try {
+    const extended = { ...config, skills: [...config.skills, 'spec-driven-development'] };
+    await mkdir(path.join(f.upstream, 'skills/spec-driven-development'));
+    await mkdir(path.join(f.packageRoot, 'skills/spec-driven-development'));
+    const target = path.join(f.packageRoot, 'skills/spec-driven-development/SKILL.md');
+    await writeFile(target, 'preserve me\n');
+    await assert.rejects(() => createSyncPlan({ config: extended, upstreamRoot: f.upstream, packageRoot: f.packageRoot }), /local overlay target missing: skills\/spec-driven-development\/SKILL\.md/);
+    assert.equal(await readFile(target, 'utf8'), 'preserve me\n');
+    assert.equal(JSON.parse(await readFile(path.join(f.packageRoot, 'UPSTREAM.json'), 'utf8')).commit, config.commit);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('rejects missing or ambiguous overlay fragments before any mutation', async () => {
+  for (const duplicate of [false, true]) {
+    const f = await fixture();
+    try {
+      const file = path.join(f.upstream, 'docs/agents.md');
+      const original = await readFile(file, 'utf8');
+      await writeFile(file, duplicate ? original + '| [accessibility-auditor](../agents/accessibility-auditor.md) | Accessibility Engineer | WCAG 2.2 AA conformance audit, keyboard and screen reader review, contrast |\n' : 'changed upstream\n');
+      await assert.rejects(() => createSyncPlan({ config, upstreamRoot: f.upstream, packageRoot: f.packageRoot }), /local overlay mismatch in docs\/agents\.md/);
+      assert.equal(await readFile(path.join(f.packageRoot, 'docs/agents.md'), 'utf8'), 'old docs\n');
+      assert.equal(JSON.parse(await readFile(path.join(f.packageRoot, 'UPSTREAM.json'), 'utf8')).commit, config.commit);
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
 });
