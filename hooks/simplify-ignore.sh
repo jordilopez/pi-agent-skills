@@ -62,6 +62,10 @@ escape_glob() {
   s="${s//\*/\\*}"
   s="${s//\?/\\?}"
   s="${s//\[/\\[}"
+  # The single-slash ${var/pattern/repl} anchors a pattern that starts with # or %
+  # to the start or end of the value, even when the # or % comes from a variable.
+  # The double-slash form never anchors, and \# still matches # there.
+  case "$s" in '#'*|'%'*) s="\\$s" ;; esac
   printf '%s' "$s"
 }
 
@@ -85,6 +89,9 @@ filter_file() {
         prefix="${line%%simplify-ignore-start*}"
         suffix=""
         case "$line" in *'*/'*) suffix=" */" ;; *'-->'*) suffix=" -->" ;; esac
+        # A JSX comment is {/* ... */}: without the closing brace the placeholder
+        # is a syntax error, and a model that repairs it leaves a stray } behind.
+        case "$prefix" in *'{/*'*) case "$line" in *'*/}'*) suffix=" */}" ;; esac ;; esac
         reason=$(printf '%s' "$line" | sed -n 's/.*simplify-ignore-start:[[:space:]]*//p' \
           | sed 's/[[:space:]]*\*\/.*$//' | sed 's/[[:space:]]*-->.*$//' | sed 's/[[:space:]]*$//')
         # Handle single-line block (start + end on same line)
